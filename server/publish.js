@@ -137,6 +137,7 @@ export async function prunePublications() {
   await run(
     `DELETE FROM publications WHERE id < (SELECT MIN(id) FROM (SELECT id FROM publications ORDER BY id DESC LIMIT ${KEEP_PUBLICATIONS}))`,
   );
+  await run('DELETE FROM snapshots WHERE publication_id NOT IN (SELECT id FROM publications)');
 }
 
 const packSnapshot = (snapshot) => Buffer.from(gzipSync(strToU8(JSON.stringify(snapshot)), { level: 6 }));
@@ -144,12 +145,12 @@ const unpackSnapshot = (blob) => JSON.parse(strFromU8(gunzipSync(new Uint8Array(
 
 async function savePublication(note, snapshot, dump) {
   const { lastInsertRowid } = await run(
-    'INSERT INTO publications (note, hash, data, snapshot_gz) VALUES (?, ?, ?, ?)',
+    'INSERT INTO publications (note, hash, data) VALUES (?, ?, ?)',
     String(note).slice(0, 200),
     hashOf(snapshot),
     JSON.stringify({ snapshot, draft: dump }),
-    packSnapshot(snapshot),
   );
+  await run('INSERT OR REPLACE INTO snapshots (publication_id, gz) VALUES (?, ?)', lastInsertRowid, packSnapshot(snapshot));
   await prunePublications();
   return lastInsertRowid;
 }
@@ -326,22 +327,34 @@ let cache = null;
  */
 async function readSnapshot(id) {
   const started = Date.now();
-  const row = await get('SELECT snapshot_gz FROM publications WHERE id = ?', id);
-  if (row?.snapshot_gz) {
+  const row = await get('SELECT gz FROM snapshots WHERE publication_id = ?', id);
+  if (row?.gz) {
     try {
-      const snapshot = unpackSnapshot(row.snapshot_gz);
-      console.log(`[snapshot] #${id} gz in ${Date.now() - started} ms`);
+      const snapshot = unpackSnapshot(row.gz);
+      console.log(`[snapshot] #${id} in ${Date.now() - started} ms`);
       return snapshot;
     } catch (err) {
-      console.error(`[snapshot] #${id} broken gz copy:`, err?.message);
+      console.error(`[snapshot] #${id} broken copy:`, err?.message);
     }
   }
-  const old = await get("SELECT json_extract(data, '$.snapshot') AS s FROM publications WHERE id = ?", id);
-  const snapshot = parseJson(old?.s, {});
-  console.log(`[snapshot] #${id} json fallback in ${Date.now() - started} ms`);
+  // Once per publication saved before the snapshots table: read it from the big row and store it.
+  let snapshot = null;
+  const legacy = await get('SELECT snapshot_gz FROM publications WHERE id = ?', id);
+  if (legacy?.snapshot_gz) {
+    try {
+      snapshot = unpackSnapshot(legacy.snapshot_gz);
+    } catch {
+      snapshot = null;
+    }
+  }
+  if (!snapshot?.periods) {
+    const old = await get("SELECT json_extract(data, '$.snapshot') AS s FROM publications WHERE id = ?", id);
+    snapshot = parseJson(old?.s, {});
+  }
+  console.log(`[snapshot] #${id} from the publication row in ${Date.now() - started} ms`);
   if (snapshot?.periods) {
-    await run('UPDATE publications SET snapshot_gz = ? WHERE id = ?', packSnapshot(snapshot), id).catch((err) =>
-      console.error(`[snapshot] #${id} could not store gz copy:`, err?.message),
+    await run('INSERT OR REPLACE INTO snapshots (publication_id, gz) VALUES (?, ?)', id, packSnapshot(snapshot)).catch((err) =>
+      console.error(`[snapshot] #${id} could not store its copy:`, err?.message),
     );
   }
   return snapshot;
