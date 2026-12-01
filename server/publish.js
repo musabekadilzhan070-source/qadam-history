@@ -126,6 +126,29 @@ function withList(snap, key, list) {
 
 const hashOf = (value) => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
+/**
+ * Every publication holds a full copy of the content (several MB). Only the newest ones are kept:
+ * older copies only filled the database and slowed it down.
+ */
+export const KEEP_PUBLICATIONS = 10;
+
+export async function prunePublications() {
+  await run(
+    `DELETE FROM publications WHERE id < (SELECT MIN(id) FROM (SELECT id FROM publications ORDER BY id DESC LIMIT ${KEEP_PUBLICATIONS}))`,
+  );
+}
+
+async function savePublication(note, snapshot, dump) {
+  const { lastInsertRowid } = await run(
+    'INSERT INTO publications (note, hash, data) VALUES (?, ?, ?)',
+    String(note).slice(0, 200),
+    hashOf(snapshot),
+    JSON.stringify({ snapshot, draft: dump }),
+  );
+  await prunePublications();
+  return lastInsertRowid;
+}
+
 export async function draftStatus() {
   const snapshot = snapshotFrom(await dumpDraft());
   const latest = await get('SELECT id, hash, created_at, note FROM publications ORDER BY id DESC LIMIT 1');
@@ -135,12 +158,7 @@ export async function draftStatus() {
 export async function publish(note = '') {
   const dump = await dumpDraft();
   const snapshot = snapshotFrom(dump);
-  const { lastInsertRowid } = await run(
-    'INSERT INTO publications (note, hash, data) VALUES (?, ?, ?)',
-    String(note).slice(0, 200),
-    hashOf(snapshot),
-    JSON.stringify({ snapshot, draft: dump }),
-  );
+  const lastInsertRowid = await savePublication(note, snapshot, dump);
   cache = null;
   return lastInsertRowid;
 }
@@ -171,12 +189,7 @@ export async function publishTest(testId, live, note) {
     tests.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
   }
   const snapshot = withList({ ...current, topics }, key, tests);
-  await run(
-    'INSERT INTO publications (note, hash, data) VALUES (?, ?, ?)',
-    String(note).slice(0, 200),
-    hashOf(snapshot),
-    JSON.stringify({ snapshot, draft: dump }),
-  );
+  await savePublication(note, snapshot, dump);
   cache = null;
   return null;
 }
@@ -207,12 +220,7 @@ export async function publishTests(testIds, topicIds, note) {
     list.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
     snapshot = withList(snapshot, key, list);
   }
-  await run(
-    'INSERT INTO publications (note, hash, data) VALUES (?, ?, ?)',
-    String(note).slice(0, 200),
-    hashOf(snapshot),
-    JSON.stringify({ snapshot, draft: dump }),
-  );
+  await savePublication(note, snapshot, dump);
   cache = null;
   return ready.map((x) => x.id);
 }
@@ -234,12 +242,7 @@ export async function publishQuizzes(ids, note) {
   const order = new Map(listIn(fresh, 'quizzes').map((x, i) => [x.id, i]));
   list.sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9));
   const snapshot = withList(current, 'quizzes', list);
-  await run(
-    'INSERT INTO publications (note, hash, data) VALUES (?, ?, ?)',
-    String(note).slice(0, 200),
-    hashOf(snapshot),
-    JSON.stringify({ snapshot, draft: dump }),
-  );
+  await savePublication(note, snapshot, dump);
   cache = null;
   return ready.map((x) => x.id);
 }
@@ -251,12 +254,7 @@ export async function publishQuizzes(ids, note) {
 export async function patchPublished(fn, note) {
   const snapshot = structuredClone(await published());
   fn(snapshot);
-  await run(
-    'INSERT INTO publications (note, hash, data) VALUES (?, ?, ?)',
-    String(note).slice(0, 200),
-    hashOf(snapshot),
-    JSON.stringify({ snapshot, draft: await dumpDraft() }),
-  );
+  await savePublication(note, snapshot, await dumpDraft());
   cache = null;
 }
 
