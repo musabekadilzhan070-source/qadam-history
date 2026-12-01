@@ -592,6 +592,9 @@ export async function migrate() {
   // The cabinet looks up which files questions and answer options use: read only rows with an image.
   await db.execute('CREATE INDEX IF NOT EXISTS idx_questions_image ON questions(image_id) WHERE image_id IS NOT NULL');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_options_image ON options(image_id) WHERE image_id IS NOT NULL');
+  // The published snapshot (gzipped) in a table of its own: a column after the ~20 MB data column
+  // of publications is read through all of that row's overflow pages (21 s on Turso).
+  await db.execute('CREATE TABLE IF NOT EXISTS snapshots (publication_id INTEGER PRIMARY KEY, gz BLOB NOT NULL)');
   // Links now show each question with the student's answer and the correct one by default
   // (like a self-graded form): applied once to the links made before; the organizer can turn it off.
   if (firstReworkRun) await db.execute('UPDATE test_links SET show_answers = 1 WHERE show_answers = 0');
