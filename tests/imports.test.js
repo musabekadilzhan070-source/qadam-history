@@ -594,3 +594,16 @@ test('«11-сынып | Атамұра» topics: 13 topics in Жаңа зама�
   await go();
   assert.equal((await get('SELECT COUNT(*) AS n FROM topics')).n, before + 13);
 });
+
+test('period dates: only the range line and short text change, on the draft and for students', async () => {
+  const { setPeriodTexts } = await import('../server/imports.js');
+  const { published } = await import('../server/publish.js');
+  const before = await get("SELECT title FROM periods WHERE slug = 'kazirgi-zaman'");
+  await setPeriodTexts({ 'kazirgi-zaman': { range_label: '1917 жылдан бүгінге дейін', summary: 'Жаңа сипаттама.' } });
+  const row = await get("SELECT title, range_label, summary FROM periods WHERE slug = 'kazirgi-zaman'");
+  assert.deepEqual(row, { title: before.title, range_label: '1917 жылдан бүгінге дейін', summary: 'Жаңа сипаттама.' });
+  const live = (await published()).periods.find((p) => p.slug === 'kazirgi-zaman');
+  assert.equal(live.range_label, '1917 жылдан бүгінге дейін');
+  assert.equal(live.summary, 'Жаңа сипаттама.');
+  assert.equal(live.title, before.title);
+});
