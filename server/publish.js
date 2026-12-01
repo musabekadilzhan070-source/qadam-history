@@ -23,9 +23,9 @@ export async function readSetting(key, fallback) {
 }
 
 export async function dumpDraft() {
-  const dump = {};
-  for (const table of CONTENT_TABLES) dump[table] = await all(`SELECT * FROM ${table}`);
-  return dump;
+  // In parallel: each query is a round trip to the database server.
+  const rows = await Promise.all(CONTENT_TABLES.map((table) => all(`SELECT * FROM ${table}`)));
+  return Object.fromEntries(CONTENT_TABLES.map((table, i) => [table, rows[i]]));
 }
 
 /** Builds what students see from a draft dump: only published, complete items. */

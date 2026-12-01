@@ -171,7 +171,20 @@ async function fileUsage() {
     if (!uses.has(id)) uses.set(id, []);
     uses.get(id).push(label);
   };
-  for (const t of await all('SELECT id, title, image_id, icon FROM topics WHERE deleted = 0')) {
+  // All lookups at once: each query is a round trip to the database server.
+  const [topics, materials, persons, questions, options, tests, emblems, books, texts, icons] = await Promise.all([
+    all('SELECT id, title, image_id, icon FROM topics WHERE deleted = 0'),
+    all('SELECT title, image_id, pdf_id FROM materials'),
+    all('SELECT name, image_id FROM persons'),
+    all('SELECT q.image_id, x.title FROM questions q LEFT JOIN tests x ON x.id = q.test_id WHERE q.image_id IS NOT NULL'),
+    all('SELECT o.image_id, x.title FROM options o JOIN questions q ON q.id = o.question_id LEFT JOIN tests x ON x.id = q.test_id WHERE o.image_id IS NOT NULL'),
+    all('SELECT title, cover_image_id FROM tests WHERE cover_image_id IS NOT NULL'),
+    all('SELECT name, file_id FROM emblems'),
+    all('SELECT title, cover_id FROM books WHERE cover_id IS NOT NULL'),
+    readSetting('texts', {}),
+    readSetting('icons', {}),
+  ]);
+  for (const t of topics) {
     add(t.image_id, `Тақырып: ${t.title}`);
     try {
       const icon = JSON.parse(t.icon || 'null');
@@ -180,39 +193,30 @@ async function fileUsage() {
       /* ignore broken icon */
     }
   }
-  for (const m of await all('SELECT title, image_id, pdf_id FROM materials')) {
+  for (const m of materials) {
     add(m.image_id, `Материал: ${m.title}`);
     add(m.pdf_id, `Материал PDF: ${m.title}`);
   }
-  for (const p of await all('SELECT name, image_id FROM persons')) add(p.image_id, `Тұлға: ${p.name}`);
-  for (const q of await all('SELECT q.image_id, x.title FROM questions q LEFT JOIN tests x ON x.id = q.test_id WHERE q.image_id IS NOT NULL')) {
-    add(q.image_id, `Тест сұрағы: ${q.title}`);
-  }
-  for (const o of await all(
-    'SELECT o.image_id, x.title FROM options o JOIN questions q ON q.id = o.question_id LEFT JOIN tests x ON x.id = q.test_id WHERE o.image_id IS NOT NULL',
-  )) {
-    add(o.image_id, `Жауап нұсқасы: ${o.title}`);
-  }
-  for (const x of await all('SELECT title, cover_image_id FROM tests WHERE cover_image_id IS NOT NULL')) add(x.cover_image_id, `Тест мұқабасы: ${x.title}`);
-  for (const e of await all('SELECT name, file_id FROM emblems')) add(e.file_id, `Эмблема: ${e.name}`);
-  for (const b of await all('SELECT title, cover_id FROM books WHERE cover_id IS NOT NULL')) add(b.cover_id, `Кітап мұқабасы: ${b.title}`);
-  const texts = await readSetting('texts', {});
+  for (const p of persons) add(p.image_id, `Тұлға: ${p.name}`);
+  for (const q of questions) add(q.image_id, `Тест сұрағы: ${q.title}`);
+  for (const o of options) add(o.image_id, `Жауап нұсқасы: ${o.title}`);
+  for (const x of tests) add(x.cover_image_id, `Тест мұқабасы: ${x.title}`);
+  for (const e of emblems) add(e.file_id, `Эмблема: ${e.name}`);
+  for (const b of books) add(b.cover_id, `Кітап мұқабасы: ${b.title}`);
   add(optId(texts.banner_image_id), 'Басты баннер');
-  const icons = await readSetting('icons', {});
   for (const [slot, icon] of Object.entries(icons)) if (icon?.kind === 'file') add(icon.id, `Белгіше: ${slot}`);
   return uses;
 }
 
 async function draftTests() {
-  const tests = await all(
+  const testsQuery = all(
     `SELECT x.id, CASE WHEN t.deleted = 0 THEN x.topic_id END AS topic_id, x.position, x.title, x.description, x.cover_image_id,
             x.grade, x.publisher, x.subject, x.book_year, x.book_authors, x.book_pages, x.settings, x.published, x.updated_at,
             COALESCE(x.format, 'classic') AS format, x.source_test_id
      FROM tests x LEFT JOIN topics t ON t.id = x.topic_id ORDER BY x.topic_id, x.position, x.id`,
   );
-  const questions = await all('SELECT * FROM questions WHERE test_id IS NOT NULL');
   // Plain scan of options (no join): the database reads each row once.
-  const options = await all('SELECT * FROM options');
+  const [tests, questions, options] = await Promise.all([testsQuery, all('SELECT * FROM questions WHERE test_id IS NOT NULL'), all('SELECT * FROM options')]);
   const testOf = new Map(questions.map((q) => [q.id, q.test_id]));
   const group = (rows, keyOf) => {
     const out = new Map();
@@ -234,12 +238,26 @@ async function draftTests() {
 }
 
 async function state() {
-  await ensureLinks();
-  const links = new Map((await all('SELECT test_id, share_id, enabled FROM test_links')).map((l) => [l.test_id, l]));
-  const uses = await fileUsage();
-  const snap = await published();
+  // Everything at once: on Turso each query is a round trip, so in a row they added up to many seconds.
+  const linksQuery = ensureLinks().then(() => all('SELECT test_id, share_id, enabled FROM test_links'));
+  const [linkRows, uses, snap, drafts, periods, topics, persons, files, emblems, feedback, books, texts, icons, status] = await Promise.all([
+    linksQuery,
+    fileUsage(),
+    published(),
+    draftTests(),
+    all('SELECT id, slug, position, title, range_label, summary FROM periods ORDER BY position, id'),
+    all('SELECT * FROM topics WHERE deleted = 0 ORDER BY period_id, position, id'),
+    all('SELECT * FROM persons ORDER BY position, id'),
+    all("SELECT id, kind, name, mime, size, topic_id, material_id, version, created_at, updated_at FROM files WHERE kind NOT IN ('bookpdf', 'pdf_upload') ORDER BY id DESC"),
+    all('SELECT e.id, e.name, e.category, e.file_id, f.version FROM emblems e JOIN files f ON f.id = e.file_id ORDER BY e.id DESC'),
+    get("SELECT COUNT(*) AS n FROM feedback WHERE status = 'new'"),
+    get('SELECT COUNT(*) AS total, COALESCE(SUM(published), 0) AS published FROM books'),
+    readSetting('texts', {}),
+    readSetting('icons', {}),
+    draftStatus(),
+  ]);
+  const links = new Map(linkRows.map((l) => [l.test_id, l]));
   const live = new Set([...snap.tests, ...(snap.quizzes || [])].map((x) => x.id));
-  const drafts = await draftTests();
   const testRow = ({ questions, ...x }) => ({
     ...x,
     question_count: gradable(questions).length,
@@ -249,8 +267,8 @@ async function state() {
     link_enabled: Boolean(links.get(x.id)?.enabled),
   });
   return {
-    periods: await all('SELECT id, slug, position, title, range_label, summary FROM periods ORDER BY position, id'),
-    topics: (await all('SELECT * FROM topics WHERE deleted = 0 ORDER BY period_id, position, id')).map((t) => ({
+    periods,
+    topics: topics.map((t) => ({
       ...t,
       key_points: JSON.parse(t.key_points || '[]'),
       icon: JSON.parse(t.icon || 'null'),
@@ -259,16 +277,14 @@ async function state() {
     // Classic tests and quizzes are listed apart; a quiz is never sent as a link.
     tests: drafts.filter((x) => x.format !== 'quiz').map(testRow),
     quizzes: drafts.filter((x) => x.format === 'quiz').map(testRow),
-    persons: (await all('SELECT * FROM persons ORDER BY position, id')).map((p) => ({ ...p, facts: JSON.parse(p.facts || '[]') })),
-    files: (await all("SELECT id, kind, name, mime, size, topic_id, material_id, version, created_at, updated_at FROM files WHERE kind NOT IN ('bookpdf', 'pdf_upload') ORDER BY id DESC")).map(
-      (f) => ({ ...f, used_by: uses.get(f.id) || [] }),
-    ),
-    emblems: await all('SELECT e.id, e.name, e.category, e.file_id, f.version FROM emblems e JOIN files f ON f.id = e.file_id ORDER BY e.id DESC'),
-    feedback_new: (await get("SELECT COUNT(*) AS n FROM feedback WHERE status = 'new'")).n,
-    books: await get('SELECT COUNT(*) AS total, COALESCE(SUM(published), 0) AS published FROM books'),
-    texts: await readSetting('texts', {}),
-    icons: await readSetting('icons', {}),
-    status: await draftStatus(),
+    persons: persons.map((p) => ({ ...p, facts: JSON.parse(p.facts || '[]') })),
+    files: files.map((f) => ({ ...f, used_by: uses.get(f.id) || [] })),
+    emblems,
+    feedback_new: feedback.n,
+    books,
+    texts,
+    icons,
+    status,
     limits: Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, { max: v.max, limit: v.limit, types: v.types }])),
   };
 }
