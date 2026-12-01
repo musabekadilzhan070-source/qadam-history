@@ -128,6 +128,17 @@ export const PACKS = [
       ]),
   },
   {
+    // The organizer's dates for the four periods (2026-12-01): only the range line and the short text.
+    key: 'period-dates-2026-12',
+    run: () =>
+      setPeriodTexts({
+        'ezhelgi-zaman': { range_label: 'Б.з.б. 2,6 млн жыл — б.з. V ғасыры', summary: 'Б.з.б. 2,6 млн жылдан б.з. V ғасырына дейін: сақтар, үйсіндер, андронов мәдениеті және археологиялық мұралар.' },
+        'orta-gasyr': { range_label: 'VI–XVII ғасырлар', summary: 'VI–XVII ғасырлар: Түрік қағанаты, Ұлы дала мемлекеттері және Қазақ хандығының құрылуы.' },
+        'zhana-zaman': { range_label: 'XVIII ғасыр — 1917 жыл', summary: 'XVIII ғасырдан 1917 жылға дейін: жоңғар шапқыншылығы, Ресей отарлауы, ұлт-азаттық көтерілістер және Алаш қозғалысы.' },
+        'kazirgi-zaman': { range_label: '1917 жылдан бүгінге дейін', summary: '1917 жылдан бүгінгі күнге дейін: кеңестік дәуір, Желтоқсан, полигонның жабылуы және Тәуелсіз Қазақстан.' },
+      }),
+  },
+  {
     // The second format: one quiz copy of every classic test on the site (after the imports above).
     key: 'quiz-copies-2026-11',
     run: () => copyClassicToQuizzes({ note: 'Барлық классикалық тесттің Quiz көшірмесі' }),
@@ -493,4 +504,23 @@ export async function iconPeriod(where, grade, publisher, icon) {
     for (const t of snap.topics) if (set.has(t.id)) t.icon = icon;
   }, `${where.title}, ${grade}-сынып | ${publisher}: белгіше ${icon.name}`);
   return { period: where.title, grade, publisher, icon, topics: ids.length };
+}
+
+/** Sets the range line and short text of periods (by slug), on the draft and on what students see. */
+export async function setPeriodTexts(texts) {
+  const rows = await all('SELECT id, slug FROM periods');
+  const bySlug = new Map(rows.map((p) => [p.slug, p.id]));
+  const changed = new Map();
+  const statements = [];
+  for (const [slug, t] of Object.entries(texts)) {
+    const id = bySlug.get(slug);
+    if (!id) continue;
+    statements.push(['UPDATE periods SET range_label = ?, summary = ? WHERE id = ?', t.range_label, t.summary, id]);
+    changed.set(id, t);
+  }
+  if (statements.length) await batch(statements);
+  await patchPublished((snap) => {
+    for (const p of snap.periods) if (changed.has(p.id)) Object.assign(p, changed.get(p.id));
+  }, 'Кезеңдердің уақыт аралығы мен сипаттамасы жаңартылды');
+  return { periods: [...changed.keys()].length };
 }
