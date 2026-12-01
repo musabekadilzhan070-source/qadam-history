@@ -211,15 +211,25 @@ async function draftTests() {
      FROM tests x LEFT JOIN topics t ON t.id = x.topic_id ORDER BY x.topic_id, x.position, x.id`,
   );
   const questions = await all('SELECT * FROM questions WHERE test_id IS NOT NULL');
-  const options = await all('SELECT o.* FROM options o JOIN questions q ON q.id = o.question_id');
+  // Plain scan of options (no join): the database reads each row once.
+  const options = await all('SELECT * FROM options');
   const testOf = new Map(questions.map((q) => [q.id, q.test_id]));
+  const group = (rows, keyOf) => {
+    const out = new Map();
+    for (const r of rows) {
+      const k = keyOf(r);
+      if (k === undefined || k === null) continue;
+      if (!out.has(k)) out.set(k, []);
+      out.get(k).push(r);
+    }
+    return out;
+  };
+  const questionsBy = group(questions, (q) => q.test_id);
+  const optionsBy = group(options, (o) => testOf.get(o.question_id));
   return tests.map((x) => ({
     ...x,
     settings: settingsOf(x.settings),
-    questions: assembleQuestions(
-      questions.filter((q) => q.test_id === x.id),
-      options.filter((o) => testOf.get(o.question_id) === x.id),
-    ),
+    questions: assembleQuestions(questionsBy.get(x.id) || [], optionsBy.get(x.id) || []),
   }));
 }
 

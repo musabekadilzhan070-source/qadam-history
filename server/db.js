@@ -587,6 +587,9 @@ export async function migrate() {
   await db.execute('CREATE INDEX IF NOT EXISTS idx_link_attempts_root ON link_attempts(root_id)');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_questions_copied ON questions(copied_from) WHERE copied_from IS NOT NULL');
   await db.execute('CREATE INDEX IF NOT EXISTS idx_tests_source ON tests(source_test_id) WHERE source_test_id IS NOT NULL');
+  // The cabinet looks up which files questions and answer options use: read only rows with an image.
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_questions_image ON questions(image_id) WHERE image_id IS NOT NULL');
+  await db.execute('CREATE INDEX IF NOT EXISTS idx_options_image ON options(image_id) WHERE image_id IS NOT NULL');
   // Links now show each question with the student's answer and the correct one by default
   // (like a self-graded form): applied once to the links made before; the organizer can turn it off.
   if (firstReworkRun) await db.execute('UPDATE test_links SET show_answers = 1 WHERE show_answers = 0');
