@@ -138,6 +138,7 @@ export async function prunePublications() {
     `DELETE FROM publications WHERE id < (SELECT MIN(id) FROM (SELECT id FROM publications ORDER BY id DESC LIMIT ${KEEP_PUBLICATIONS}))`,
   );
   await run('DELETE FROM snapshots WHERE publication_id NOT IN (SELECT id FROM publications)');
+  await run('DELETE FROM publication_info WHERE id NOT IN (SELECT id FROM publications)');
 }
 
 const packSnapshot = (snapshot) => Buffer.from(gzipSync(strToU8(JSON.stringify(snapshot)), { level: 6 }));
@@ -151,13 +152,19 @@ async function savePublication(note, snapshot, dump) {
     JSON.stringify({ snapshot, draft: dump }),
   );
   await run('INSERT OR REPLACE INTO snapshots (publication_id, gz) VALUES (?, ?)', lastInsertRowid, packSnapshot(snapshot));
+  await run(
+    "INSERT OR REPLACE INTO publication_info (id, note, hash, created_at) VALUES (?, ?, ?, datetime('now'))",
+    lastInsertRowid,
+    String(note).slice(0, 200),
+    hashOf(snapshot),
+  );
   await prunePublications();
   return lastInsertRowid;
 }
 
 export async function draftStatus() {
   const snapshot = snapshotFrom(await dumpDraft());
-  const latest = await get('SELECT id, hash, created_at, note FROM publications ORDER BY id DESC LIMIT 1');
+  const latest = await get('SELECT id, hash, created_at, note FROM publication_info ORDER BY id DESC LIMIT 1');
   return { has_unpublished: !latest || latest.hash !== hashOf(snapshot), latest: latest || null };
 }
 
@@ -275,7 +282,7 @@ export async function testLiveState(testId) {
 }
 
 export async function listPublications() {
-  return all('SELECT id, note, created_at, length(data) AS size FROM publications ORDER BY id DESC LIMIT 30');
+  return all('SELECT id, note, created_at FROM publication_info ORDER BY id DESC LIMIT 30');
 }
 
 // Child tables first, so nothing is left pointing at a removed parent.

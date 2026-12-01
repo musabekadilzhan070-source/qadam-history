@@ -595,6 +595,11 @@ export async function migrate() {
   // The published snapshot (gzipped) in a table of its own: a column after the ~20 MB data column
   // of publications is read through all of that row's overflow pages (21 s on Turso).
   await db.execute('CREATE TABLE IF NOT EXISTS snapshots (publication_id INTEGER PRIMARY KEY, gz BLOB NOT NULL)');
+  // Publication details in a small table too: created_at sits after the data column, so reading it
+  // walked ~20 MB per row (the cabinet's "unpublished changes" check took ~30 s). id, note and hash
+  // come before data, so copying them is cheap; the old rows' dates are not copied.
+  await db.execute('CREATE TABLE IF NOT EXISTS publication_info (id INTEGER PRIMARY KEY, note TEXT NOT NULL DEFAULT \'\', hash TEXT NOT NULL, created_at TEXT)');
+  await db.execute('INSERT OR IGNORE INTO publication_info (id, note, hash) SELECT id, note, hash FROM publications');
   // Links now show each question with the student's answer and the correct one by default
   // (like a self-graded form): applied once to the links made before; the organizer can turn it off.
   if (firstReworkRun) await db.execute('UPDATE test_links SET show_answers = 1 WHERE show_answers = 0');
