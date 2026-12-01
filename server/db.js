@@ -558,6 +558,8 @@ const COLUMNS = [
   ['mock_runs', 'by_level', "TEXT NOT NULL DEFAULT '[]'"],
   // The textbook and page a card was taken from.
   ['fact_cards', 'source', "TEXT NOT NULL DEFAULT ''"],
+  // The published snapshot alone, gzipped: what every cold start reads (the full row is ~20 MB).
+  ['publications', 'snapshot_gz', 'BLOB'],
 ];
 
 async function addMissingColumns() {

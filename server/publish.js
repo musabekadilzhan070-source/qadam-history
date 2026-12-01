@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { gzipSync, gunzipSync, strToU8, strFromU8 } from 'fflate';
 import { all, get, run, batch } from './db.js';
 import { assembleQuestions, readyQuestions, settingsOf } from './questions.js';
 
@@ -138,12 +139,16 @@ export async function prunePublications() {
   );
 }
 
+const packSnapshot = (snapshot) => Buffer.from(gzipSync(strToU8(JSON.stringify(snapshot)), { level: 6 }));
+const unpackSnapshot = (blob) => JSON.parse(strFromU8(gunzipSync(new Uint8Array(blob))));
+
 async function savePublication(note, snapshot, dump) {
   const { lastInsertRowid } = await run(
-    'INSERT INTO publications (note, hash, data) VALUES (?, ?, ?)',
+    'INSERT INTO publications (note, hash, data, snapshot_gz) VALUES (?, ?, ?, ?)',
     String(note).slice(0, 200),
     hashOf(snapshot),
     JSON.stringify({ snapshot, draft: dump }),
+    packSnapshot(snapshot),
   );
   await prunePublications();
   return lastInsertRowid;
@@ -314,14 +319,31 @@ export async function restoreDraft(publicationId) {
 
 let cache = null;
 
+/**
+ * Reads only the gzipped snapshot (~2 MB), never the whole row with the draft (~20 MB), which
+ * Turso refused with «Resource exhausted». A publication saved before snapshot_gz existed is
+ * read once with json_extract and packed for the next cold starts.
+ */
+async function readSnapshot(id) {
+  const row = await get('SELECT snapshot_gz FROM publications WHERE id = ?', id);
+  if (row?.snapshot_gz) {
+    try {
+      return unpackSnapshot(row.snapshot_gz);
+    } catch {
+      /* a broken copy: read the JSON below */
+    }
+  }
+  const old = await get("SELECT json_extract(data, '$.snapshot') AS s FROM publications WHERE id = ?", id);
+  const snapshot = parseJson(old?.s, {});
+  await run('UPDATE publications SET snapshot_gz = ? WHERE id = ?', packSnapshot(snapshot), id).catch(() => {});
+  return snapshot;
+}
+
 /** The latest published snapshot, cached per process and re-read when a newer publication exists. */
 export async function published() {
   const latest = await get('SELECT id FROM publications ORDER BY id DESC LIMIT 1');
   if (!latest) return snapshotFrom(await dumpDraft());
-  if (cache?.id !== latest.id) {
-    const row = await get('SELECT data FROM publications WHERE id = ?', latest.id);
-    cache = { id: latest.id, snapshot: parseJson(row.data, {}).snapshot };
-  }
+  if (cache?.id !== latest.id) cache = { id: latest.id, snapshot: await readSnapshot(latest.id) };
   return cache.snapshot;
 }
 
