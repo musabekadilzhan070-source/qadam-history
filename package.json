@@ -17,5 +17,11 @@
     "@libsql/client": "^0.15.15",
     "express": "^4.21.2",
     "fflate": "0.8.3"
+  },
+  "overrides": {
+    "iconv-lite": "0.6.3"
+  },
+  "devDependencies": {
+    "wrangler": "^4.169.1"
   }
 }

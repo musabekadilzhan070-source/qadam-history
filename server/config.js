@@ -2,7 +2,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Cloudflare Workers (worker/index.js) and Vercel are hosted: no .env file and no local data folder there.
+export const onWorkers = process.env.CF_WORKER === '1';
+export const hosted = Boolean(process.env.VERCEL) || onWorkers;
+
+const rootOf = () => {
+  try {
+    return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  } catch {
+    return '/'; // Workers: no source folder at run time
+  }
+};
+export const ROOT = rootOf();
 
 // Minimal .env loader: KEY=VALUE lines, existing environment variables win.
 function loadDotEnv() {
@@ -21,19 +32,19 @@ function loadDotEnv() {
     if (process.env[key] === undefined) process.env[key] = value;
   }
 }
-loadDotEnv();
+if (!hosted) loadDotEnv();
 
 const dataDir = path.resolve(ROOT, process.env.DATA_DIR || 'data');
 const tursoUrl = (process.env.TURSO_DATABASE_URL || '').trim();
 
-if (!tursoUrl && process.env.VERCEL) {
-  throw new Error('TURSO_DATABASE_URL орнатылмаған: Vercel-де деректер Turso дерекқорында сақталады (DEPLOY.md).');
+if (!tursoUrl && hosted) {
+  throw new Error('TURSO_DATABASE_URL орнатылмаған: сайтта деректер Turso дерекқорында сақталады (DEPLOY.md).');
 }
 
 export const config = {
   port: Number(process.env.PORT) || 3000,
   host: process.env.HOST || '0.0.0.0',
-  cookieSecure: process.env.COOKIE_SECURE === '1' || Boolean(process.env.VERCEL),
+  cookieSecure: process.env.COOKIE_SECURE === '1' || hosted,
   dataDir,
   // Turso in production, a local SQLite file otherwise. DB_FILE overrides the file (tests).
   dbUrl: tursoUrl || `file:${process.env.DB_FILE || path.join(dataDir, 'qadam.sqlite')}`,
@@ -41,4 +52,4 @@ export const config = {
   publicDir: path.join(ROOT, 'public'),
 };
 
-if (!tursoUrl && !process.env.DB_FILE) fs.mkdirSync(dataDir, { recursive: true });
+if (!tursoUrl && !hosted && !process.env.DB_FILE) fs.mkdirSync(dataDir, { recursive: true });

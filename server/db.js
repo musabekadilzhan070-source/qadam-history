@@ -1,9 +1,16 @@
 import { createClient } from '@libsql/client';
-import { config } from './config.js';
+import { config, onWorkers } from './config.js';
 
 // libSQL client: a local SQLite file in development, a Turso database in production
 // (TURSO_DATABASE_URL + TURSO_AUTH_TOKEN).
-export const db = createClient({ url: config.dbUrl, authToken: config.dbAuthToken });
+// On Workers the client's queue (20 requests at a time by default) must stay off: a query queued
+// behind another request's query would be sent from that request, and Workers cancels it when
+// that request ends ("code had hung"). Workers limits connections per request itself.
+export const db = createClient({
+  url: config.dbUrl,
+  authToken: config.dbAuthToken,
+  ...(onWorkers ? { concurrency: Number.MAX_SAFE_INTEGER } : {}),
+});
 
 // Schema is additive only: CREATE ... IF NOT EXISTS never touches existing rows.
 const SCHEMA = `

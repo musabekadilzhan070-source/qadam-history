@@ -3,3 +3,5 @@ data/
 .env
 .vercel/
 .env*.local
+.dev.vars
+.wrangler/
