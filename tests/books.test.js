@@ -274,3 +274,15 @@ test('Almaty days', async () => {
   assert.equal(dayOf(Date.parse('2026-10-31T19:00:00Z')), '2026-11-01');
   assert.deepEqual(utcRangeOf('2026-11-01'), ['2026-10-31 19:00:00', '2026-11-01 19:00:00']);
 });
+
+test('a beat every minute counts the minute since the previous beat, and never more than 75 s', async () => {
+  const s = await student();
+  assert.equal((await s('POST', '/api/activity', { kind: 'site', continuous: true, span: 60 })).status, 200);
+  let sec = (await s('GET', '/api/report/daily')).body.activity.active_sec;
+  // 60 s back from now touches four or five 15-second slots.
+  assert.ok(sec >= 60 && sec <= 75, String(sec));
+  const t = await student();
+  await t('POST', '/api/activity', { kind: 'site', continuous: true, span: 100000 });
+  sec = (await t('GET', '/api/report/daily')).body.activity.active_sec;
+  assert.ok(sec >= 75 && sec <= 90, String(sec));
+});
