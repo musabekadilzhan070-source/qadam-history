@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import express from 'express';
-import { config } from './config.js';
+import { config, onWorkers } from './config.js';
 import { get, run, migrate } from './db.js';
 import {
   sessionMiddleware,
@@ -39,7 +39,8 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).cat
 // stamps the database with the deploy's id and later cold starts of the same deploy only check that stamp.
 let ready = null;
 const bootStamp = () => {
-  const deploy = process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || '';
+  // DEPLOY_ID: the Workers version id, set by worker/index.js.
+  const deploy = process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || process.env.DEPLOY_ID || '';
   return deploy ? `${deploy}:${importsEnabled() ? 'i' : '-'}` : '';
 };
 
@@ -83,6 +84,14 @@ export function whenReady() {
 export const app = express();
 app.disable('x-powered-by');
 if (process.env.VERCEL) app.set('trust proxy', true);
+// On Cloudflare the visitor's address is in CF-Connecting-IP, which Cloudflare sets itself
+// (X-Forwarded-For can carry whatever the client sent first).
+else if (onWorkers) {
+  app.use((req, _res, next) => {
+    Object.defineProperty(req, 'ip', { value: req.get('cf-connecting-ip') || '', configurable: true });
+    next();
+  });
+}
 else if (process.env.TRUST_PROXY) app.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : process.env.TRUST_PROXY);
 
 app.use((_req, res, next) => {

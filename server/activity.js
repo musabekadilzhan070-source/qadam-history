@@ -13,6 +13,8 @@ import { quizRunsBetween } from './quizgame.js';
 // time, and a closed or idle page simply stops adding slots.
 
 export const SLOT_SEC = 15;
+/** Pages beat every 60 s; a beat never claims more than this much time before it. */
+const MAX_SPAN_SEC = 75;
 const KINDS = ['site', 'test', 'book'];
 /** A page counts as read after this much active time on it in one day. */
 export const PAGE_READ_SEC = 30;
@@ -44,8 +46,14 @@ activityRouter.post(
     const day = dayOf(now);
     const second = secondOfDay(now);
     const slots = new Set([Math.floor(second / SLOT_SEC)]);
-    // «Active since the last beat»: also the slot just before, so timer jitter never loses a slot.
-    if (req.body?.continuous && second >= SLOT_SEC - 1) slots.add(Math.floor((second - (SLOT_SEC - 1)) / SLOT_SEC));
+    // «Active since the last beat»: every slot back to the previous beat, so a beat every minute
+    // counts the whole minute. span is the seconds since that beat (pages before 60-second beats
+    // sent none: one slot back). The slot just before is always included, so timer jitter never loses one.
+    if (req.body?.continuous) {
+      const span = Math.min(MAX_SPAN_SEC, Math.max(SLOT_SEC, Math.round(Number(req.body.span) || SLOT_SEC)));
+      for (let s = Math.max(0, second - (span - 1)); s < second; s += SLOT_SEC) slots.add(Math.floor(s / SLOT_SEC));
+      slots.add(Math.floor(Math.max(0, second - (SLOT_SEC - 1)) / SLOT_SEC));
+    }
     const writes = [...slots].map((slot) => [
         `INSERT INTO activity_slots (user_id, day, slot, kind, book_id, page) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(user_id, day, slot) DO UPDATE SET kind = excluded.kind, book_id = excluded.book_id, page = excluded.page
