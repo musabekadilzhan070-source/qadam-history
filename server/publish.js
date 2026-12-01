@@ -325,26 +325,53 @@ let cache = null;
  * read once with json_extract and packed for the next cold starts.
  */
 async function readSnapshot(id) {
+  const started = Date.now();
   const row = await get('SELECT snapshot_gz FROM publications WHERE id = ?', id);
   if (row?.snapshot_gz) {
     try {
-      return unpackSnapshot(row.snapshot_gz);
-    } catch {
-      /* a broken copy: read the JSON below */
+      const snapshot = unpackSnapshot(row.snapshot_gz);
+      console.log(`[snapshot] #${id} gz in ${Date.now() - started} ms`);
+      return snapshot;
+    } catch (err) {
+      console.error(`[snapshot] #${id} broken gz copy:`, err?.message);
     }
   }
   const old = await get("SELECT json_extract(data, '$.snapshot') AS s FROM publications WHERE id = ?", id);
   const snapshot = parseJson(old?.s, {});
-  await run('UPDATE publications SET snapshot_gz = ? WHERE id = ?', packSnapshot(snapshot), id).catch(() => {});
+  console.log(`[snapshot] #${id} json fallback in ${Date.now() - started} ms`);
+  if (snapshot?.periods) {
+    await run('UPDATE publications SET snapshot_gz = ? WHERE id = ?', packSnapshot(snapshot), id).catch((err) =>
+      console.error(`[snapshot] #${id} could not store gz copy:`, err?.message),
+    );
+  }
   return snapshot;
 }
+
+let pending = null;
 
 /** The latest published snapshot, cached per process and re-read when a newer publication exists. */
 export async function published() {
   const latest = await get('SELECT id FROM publications ORDER BY id DESC LIMIT 1');
   if (!latest) return snapshotFrom(await dumpDraft());
-  if (cache?.id !== latest.id) cache = { id: latest.id, snapshot: await readSnapshot(latest.id) };
-  return cache.snapshot;
+  if (cache?.id === latest.id) return cache.snapshot;
+  // Requests arriving together on a cold instance share one read instead of each fetching it.
+  if (pending?.id !== latest.id) {
+    const id = latest.id;
+    pending = {
+      id,
+      promise: readSnapshot(id).then(
+        (snapshot) => {
+          cache = { id, snapshot };
+          return snapshot;
+        },
+        (err) => {
+          pending = null;
+          throw err;
+        },
+      ),
+    };
+  }
+  return pending.promise;
 }
 
 export async function ensureFirstPublication() {

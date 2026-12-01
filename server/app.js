@@ -96,6 +96,15 @@ app.use((_req, res, next) => {
   next();
 });
 
+// Slow requests are written to the log with their time, so a slow page can be traced.
+app.use('/api', (req, res, next) => {
+  const started = Date.now();
+  res.on('finish', () => {
+    const ms = Date.now() - started;
+    if (ms >= 1500) console.log(`[slow] ${req.method} ${req.path} ${res.statusCode} ${ms} ms`);
+  });
+  next();
+});
 app.use('/api', wrap(async (_req, _res, next) => {
   await whenReady();
   next();
