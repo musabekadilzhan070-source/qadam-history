@@ -18,7 +18,7 @@ import {
 import { mailConfigured, sendMail } from './mail.js';
 import { listPeriods, getPeriod, getPeriodBook, listTests, listQuizzes, siteInfo, totals } from './content.js';
 import { findTest, firstTestOfTopic, startTest, submitTest, userResults, attemptDetail, startRework, submitRework, textbook } from './quiz.js';
-import { ensureFirstPublication } from './publish.js';
+import { ensureFirstPublication, prunePublications } from './publish.js';
 import { orgRouter } from './org.js';
 import { feedbackRouter } from './feedback.js';
 import { booksRouter } from './books.js';
@@ -72,6 +72,7 @@ export function whenReady() {
     }
     purgeExpiredSessions().catch(() => {});
     purgeOldActivity().catch(() => {});
+    prunePublications().catch(() => {});
   })().catch((err) => {
     ready = null;
     throw err;
