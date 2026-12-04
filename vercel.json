@@ -7,6 +7,11 @@
   "regions": ["hnd1"],
   "redirects": [
     {
+      "source": "/",
+      "destination": "https://qadam-history.musabekadilzhan070.workers.dev/",
+      "permanent": false
+    },
+    {
       "source": "/:path*",
       "destination": "https://qadam-history.musabekadilzhan070.workers.dev/:path*",
       "permanent": false
