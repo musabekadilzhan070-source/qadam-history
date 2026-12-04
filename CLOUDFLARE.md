@@ -31,7 +31,7 @@ Worker бетінде **Settings → Variables and Secrets** ашып, әрқа�
 - `ORGANIZER_PIN`
 - `RESEND_API_KEY`, `MAIL_FROM`, `SITE_URL`: Vercel-де болса ғана
 
-Кілттерді ешкімге жібермеңіз және кодқа жазбаңыз. Содан кейін **Deployments → Retry deploy** (немесе `main`-ге жаңа commit) басыңыз.
+Кілттерді ешкімге жібермеңіз және кодқа жазбаңыз. **Add variables and deploy** басқаннан кейін GitHub-тан құрастыруды қайта іске қосыңыз: **Deployments** бетінде құлаған жолдың **... → Retry build** (немесе `main`-ге жаңа commit). `workers.dev` мекенжайы GitHub-тан алғашқы сәтті жариялаудан кейін ғана ашылады (`wrangler.jsonc` ішіндегі `workers_dev: true`).
 
 ## 4-қадам. Тексеру
 
