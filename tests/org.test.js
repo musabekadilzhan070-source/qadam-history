@@ -446,3 +446,27 @@ test('topic grade and publisher: required for a new topic, one of 12 pairs, kept
   const shown = page.topics.find((x) => x.id === ids[1][0]);
   assert.deepEqual([shown.grade, shown.publisher], [6, 'Мектеп']);
 });
+
+test('organizer opens one student and sees their tests, results and books', async () => {
+  const org = await organizer();
+  const pupil = await student('progress@mail.kz');
+  const { body: topic } = await pupil('GET', '/api/topics/kazak-handygynyn-kuryluy/test');
+  const { body: t } = await pupil('GET', `/api/tests/${topic.test_id}`);
+  assert.equal((await pupil('POST', `/api/tests/${topic.test_id}`, { answers: {}, token: t.token })).status, 200);
+
+  const s = (await org('GET', '/api/org/students')).body.students.find((x) => x.email === 'progress@mail.kz');
+  const { status, body } = await org('GET', `/api/org/students/${s.id}`);
+  assert.equal(status, 200);
+  assert.equal(body.student.login, 'progress@mail.kz');
+  assert.equal(body.summary.tests_done, 1);
+  const done = body.tests.filter((x) => x.status === 'finished');
+  assert.equal(done.length, 1);
+  assert.equal(done[0].test_id, topic.test_id);
+  assert.equal(done[0].percent, 0);
+  assert.ok(Array.isArray(body.books) && Array.isArray(body.quizzes) && Array.isArray(body.mocks));
+  assert.ok(!('password_hash' in body.student));
+
+  assert.equal((await org('GET', '/api/org/students/999999')).status, 404);
+  // Only the organizer can see it.
+  assert.equal((await pupil('GET', `/api/org/students/${s.id}`)).status, 401);
+});
