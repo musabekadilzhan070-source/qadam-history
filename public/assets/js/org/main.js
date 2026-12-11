@@ -4,7 +4,7 @@ import { esc, icon, toast, dialog, confirmDialog } from './ui.js';
 import { dashboardView } from './dashboard.js';
 import { topicsView, topicEditView } from './topics.js';
 import { emblemsView } from './emblems.js';
-import { studentsView } from './students.js';
+import { studentsView, studentView } from './students.js';
 import { feedbackView } from './feedback.js';
 import { testsView, testEditView, quizzesView } from './tests.js';
 import { quizResultsView } from './quizresults.js';
@@ -38,6 +38,7 @@ const ROUTES = [
   { re: /^\/organizer\/images\/?$/, nav: 'images', view: imagesView, title: 'Суреттер' },
   { re: /^\/organizer\/emblems\/?$/, nav: 'emblems', view: emblemsView, title: 'Эмблемалар кітапханасы' },
   { re: /^\/organizer\/students\/?$/, nav: 'students', view: studentsView, title: 'Оқушылар' },
+  { re: /^\/organizer\/students\/(\d+)\/?$/, nav: 'students', view: studentView, title: 'Оқушы' },
   { re: /^\/organizer\/feedback\/?$/, nav: 'feedback', view: feedbackView, title: 'Келген ұсыныстар' },
   { re: /^\/organizer\/icons\/?$/, nav: 'icons', view: iconsView, title: 'Белгішелер' },
   { re: /^\/organizer\/site\/?$/, nav: 'site', view: siteView, title: 'Сайт мазмұны' },

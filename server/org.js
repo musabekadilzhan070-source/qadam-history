@@ -16,7 +16,8 @@ import { gradeOf, publisherOf, textbookOf, TOPIC_GRADES, TOPIC_PUBLISHERS } from
 import { latin } from './latin.js';
 import { orgLinksRouter, ensureLinks } from './links.js';
 import { orgShelvesRouter } from './shelves.js';
-import { orgQuizRouter } from './quizgame.js';
+import { orgQuizRouter, quizRunsBetween } from './quizgame.js';
+import { overviewReport } from './activity.js';
 import { orgPracticeRouter } from './practice.js';
 
 // Organizer cabinet API. Everything except /login needs the organizer session cookie.
@@ -1071,6 +1072,36 @@ orgRouter.get(
          FROM users u LEFT JOIN attempts a ON a.user_id = u.id GROUP BY u.id
          ORDER BY u.reset_requested_at IS NULL, u.reset_requested_at DESC, u.id DESC`,
       ),
+    });
+  }),
+);
+
+/**
+ * One student's progress, as the organizer sees it: the same overview the student has on their own
+ * page (tests with results, unfinished tests, books and pages read, active time), plus their quiz
+ * runs and ҰБТ mock exams.
+ */
+orgRouter.get(
+  '/students/:id(\\d+)',
+  wrap(async (req, res) => {
+    const user = await get('SELECT id, username, email, display_name, created_at FROM users WHERE id = ?', Number(req.params.id));
+    if (!user) return res.status(404).json({ error: 'Оқушы табылмады.' });
+    const overview = await overviewReport(user);
+    const quizzes = (await quizRunsBetween(user.id, '0000-01-01', '9999-12-31')).reverse();
+    const mocks = await all(
+      'SELECT id, variant, correct, total, score, max_score, duration_sec, created_at FROM mock_runs WHERE user_id = ? ORDER BY id DESC',
+      user.id,
+    );
+    const reworks = (await get("SELECT COUNT(*) AS n FROM attempts WHERE user_id = ? AND kind = 'rework'", user.id)).n;
+    res.json({
+      student: { id: user.id, display_name: user.display_name, login: user.email || user.username, created_at: user.created_at },
+      last_activity_at: overview.last_activity_at,
+      summary: { ...overview.summary, reworks },
+      week: overview.week,
+      tests: overview.history,
+      books: overview.books.filter((b) => b.status !== 'not_started'),
+      quizzes,
+      mocks,
     });
   }),
 );
