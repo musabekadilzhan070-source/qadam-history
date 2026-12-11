@@ -320,12 +320,19 @@ test('emblem library: built-in emblems, own uploads, assigning to a topic', asyn
 test('organizer can give a student a temporary password', async () => {
   const org = await organizer();
   const pupil = await student('unutqan@mail.kz');
-  const s = (await org('GET', '/api/org/students')).body.students.find((x) => x.email === 'unutqan@mail.kz');
+  const asked = await client()('POST', '/api/auth/forgot', { login: 'unutqan@mail.kz' });
+  assert.equal(asked.body.via, 'organizer');
+  const list = (await org('GET', '/api/org/students')).body.students;
+  const s = list.find((x) => x.email === 'unutqan@mail.kz');
+  assert.ok(s.reset_requested_at, 'the request is shown');
+  assert.equal(list[0].id, s.id, 'requests come first');
   const { body } = await org('POST', `/api/org/students/${s.id}/password`);
   assert.match(body.password, /^[a-z0-9]{10}$/);
   assert.equal((await pupil('GET', '/api/me')).body.user, null, 'old sessions end');
   const again = client();
   assert.equal((await again('POST', '/api/auth/login', { login: 'unutqan@mail.kz', password: body.password })).status, 200);
+  const after = (await org('GET', '/api/org/students')).body.students.find((x) => x.id === s.id);
+  assert.equal(after.reset_requested_at, null, 'the request is cleared');
 });
 
 test('uploads are checked by content, stored in the database and served back', async () => {
