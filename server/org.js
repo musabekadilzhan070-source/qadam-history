@@ -240,7 +240,7 @@ async function draftTests() {
 async function state() {
   // Everything at once: on Turso each query is a round trip, so in a row they added up to many seconds.
   const linksQuery = ensureLinks().then(() => all('SELECT test_id, share_id, enabled FROM test_links'));
-  const [linkRows, uses, snap, drafts, periods, topics, persons, files, emblems, feedback, books, texts, icons, status] = await Promise.all([
+  const [linkRows, uses, snap, drafts, periods, topics, persons, files, emblems, feedback, resetAsks, books, texts, icons, status] = await Promise.all([
     linksQuery,
     fileUsage(),
     published(),
@@ -251,6 +251,7 @@ async function state() {
     all("SELECT id, kind, name, mime, size, topic_id, material_id, version, created_at, updated_at FROM files WHERE kind NOT IN ('bookpdf', 'pdf_upload') ORDER BY id DESC"),
     all('SELECT e.id, e.name, e.category, e.file_id, f.version FROM emblems e JOIN files f ON f.id = e.file_id ORDER BY e.id DESC'),
     get("SELECT COUNT(*) AS n FROM feedback WHERE status = 'new'"),
+    get('SELECT COUNT(*) AS n FROM users WHERE reset_requested_at IS NOT NULL'),
     get('SELECT COUNT(*) AS total, COALESCE(SUM(published), 0) AS published FROM books'),
     readSetting('texts', {}),
     readSetting('icons', {}),
@@ -281,6 +282,8 @@ async function state() {
     files: files.map((f) => ({ ...f, used_by: uses.get(f.id) || [] })),
     emblems,
     feedback_new: feedback.n,
+    // Students who pressed «Құпиясөзді ұмыттым» and wait for a temporary password.
+    reset_requests: resetAsks.n,
     books,
     texts,
     icons,
@@ -1063,9 +1066,10 @@ orgRouter.get(
   wrap(async (_req, res) => {
     res.json({
       students: await all(
-        `SELECT u.id, u.username, u.email, u.display_name, u.created_at,
+        `SELECT u.id, u.username, u.email, u.display_name, u.created_at, u.reset_requested_at,
                 COALESCE(SUM(a.kind = 'test'), 0) AS attempts, COALESCE(SUM(a.kind = 'rework'), 0) AS reworks
-         FROM users u LEFT JOIN attempts a ON a.user_id = u.id GROUP BY u.id ORDER BY u.id DESC`,
+         FROM users u LEFT JOIN attempts a ON a.user_id = u.id GROUP BY u.id
+         ORDER BY u.reset_requested_at IS NULL, u.reset_requested_at DESC, u.id DESC`,
       ),
     });
   }),
@@ -1078,7 +1082,7 @@ orgRouter.post(
     await mustExist('users', id);
     const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
     const password = Array.from(crypto.randomBytes(10), (b) => alphabet[b % alphabet.length]).join('');
-    await run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), id);
+    await run('UPDATE users SET password_hash = ?, reset_requested_at = NULL WHERE id = ?', hashPassword(password), id);
     await endAllSessions(id);
     res.json({ password });
   }),

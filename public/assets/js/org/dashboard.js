@@ -19,7 +19,7 @@ export function dashboardView(el, _params, ctx) {
   const counts = {
     topics: `${s.topics.length} тақырып · ${s.topics.filter((t) => !t.published).length} жасырын`,
     emblems: `${128 + s.emblems.length} эмблема`,
-    students: 'Аккаунттар тізімі',
+    students: s.reset_requests ? `${s.reset_requests} оқушы құпиясөзін ұмытты` : 'Аккаунттар тізімі',
     feedback: s.feedback_new ? `${s.feedback_new} жаңа ұсыныс` : 'Жаңа ұсыныс жоқ',
     tests: `${s.tests.length} тест · ${s.tests.reduce((n, x) => n + x.question_count, 0)} сұрақ`,
     books: `${s.books.total} кітап · ${s.books.published} жарияланған`,
@@ -39,7 +39,7 @@ export function dashboardView(el, _params, ctx) {
     <div class="o-dash">
       ${SECTIONS.map(
         (sec, i) => `
-        <a class="o-dash-card${(sec.key === 'publish' && s.status.has_unpublished) || (sec.key === 'feedback' && s.feedback_new) ? ' is-pending' : ''}" href="${sec.href}" data-link>
+        <a class="o-dash-card${(sec.key === 'publish' && s.status.has_unpublished) || (sec.key === 'feedback' && s.feedback_new) || (sec.key === 'students' && s.reset_requests) ? ' is-pending' : ''}" href="${sec.href}" data-link>
           <span class="o-dash-num">${String(i + 1).padStart(2, '0')}</span>
           ${icon(sec.icon)}
           <h2>${esc(sec.label)}</h2>

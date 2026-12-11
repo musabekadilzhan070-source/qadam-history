@@ -15,7 +15,7 @@ export async function studentsView(el, _params, _ctx, alive) {
           .map(
             (s) => `<li class="o-row" data-id="${s.id}">
               <span class="o-row-icon">${esc(s.display_name.slice(0, 1).toUpperCase())}</span>
-              <div class="o-row-body"><b>${esc(s.display_name)}</b><small>${esc(s.email || '@' + s.username)} · ${esc(formatDate(s.created_at).split(',')[0])} · ${s.attempts} тест тапсырған${s.reworks ? ` · ${s.reworks} рет қатемен жұмыс` : ''}</small></div>
+              <div class="o-row-body"><b>${esc(s.display_name)}</b>${s.reset_requested_at ? `<span class="o-reset-ask">Құпиясөзді ұмытты · ${esc(formatDate(s.reset_requested_at))}</span>` : ''}<small>${esc(s.email || '@' + s.username)} · ${esc(formatDate(s.created_at).split(',')[0])} · ${s.attempts} тест тапсырған${s.reworks ? ` · ${s.reworks} рет қатемен жұмыс` : ''}</small></div>
               <div class="o-row-actions"><button type="button" class="btn btn-ghost btn-sm" data-reset>Уақытша құпиясөз беру</button></div>
             </li>`,
           )
@@ -25,7 +25,7 @@ export async function studentsView(el, _params, _ctx, alive) {
   el.innerHTML = `
     <section class="o-card">
       <div class="o-card-head"><div><h2>Оқушылар · ${students.length}</h2>
-        <p class="o-muted">Оқушы құпиясөзін ұмытса және поштамен қалпына келтіру қосылмаса, осы жерден уақытша құпиясөз беріңіз. Оқушы кіргеннен кейін оны «Профиль» бетінде өзгертеді.</p></div></div>
+        <p class="o-muted">Оқушы «Құпиясөзді ұмыттым» батырмасын басса және хат жіберілмесе, ол тізімнің басында «Құпиясөзді ұмытты» белгісімен тұрады. Оған осы жерден уақытша құпиясөз беріңіз. Оқушы кіргеннен кейін оны «Профиль» бетінде өзгертеді.</p></div></div>
       <label class="o-field o-search"><span class="visually-hidden">Іздеу</span><input type="search" data-q placeholder="Аты немесе пошта бойынша іздеу" /></label>
       <ol class="o-rows" data-rows></ol>
     </section>`;
@@ -46,6 +46,8 @@ export async function studentsView(el, _params, _ctx, alive) {
           <p class="o-temp-pass"><b>Кіру:</b> ${esc(s.email || s.username)}<br /><b>Құпиясөз:</b> <code>${esc(password)}</code></p>`,
         buttons: [{ label: 'Жабу', value: true, kind: 'primary' }],
       });
+      s.reset_requested_at = null;
+      draw();
       toast('Құпиясөз ауыстырылды.');
     });
   });

@@ -2192,6 +2192,16 @@ textarea {
   letter-spacing: 0.04em;
   color: var(--red);
 }
+.o-reset-ask {
+  display: inline-block;
+  margin: 2px 0;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
+  color: var(--bad);
+  font-size: 12px;
+  font-weight: 700;
+}
 .o-row-body small.o-warn {
   color: var(--bad);
   font-weight: 700;

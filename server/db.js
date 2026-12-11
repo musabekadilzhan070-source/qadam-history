@@ -518,6 +518,9 @@ const COLUMNS = [
   ['attempts', 'test_id', 'INTEGER'],
   // Accounts can sign in with an email as well as a login.
   ['users', 'email', 'TEXT'],
+  // When the student pressed «Құпиясөзді ұмыттым» and no email could be sent: the organizer sees it
+  // in «Оқушылар» and gives a temporary password. Cleared by that password, a reset or a sign-in.
+  ['users', 'reset_requested_at', 'TEXT'],
   // Test builder: description, cover, timing and scoring settings (JSON).
   ['tests', 'description', "TEXT NOT NULL DEFAULT ''"],
   ['tests', 'cover_image_id', 'INTEGER'],

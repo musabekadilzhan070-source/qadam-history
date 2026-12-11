@@ -169,13 +169,60 @@ test('older accounts with a plain login still sign in', async () => {
   assert.equal((await call('POST', '/api/auth/login', { username: 'eski_login', password: 'secret4' })).status, 200);
 });
 
-test('password reset by email answers clearly when mail is not set up', async () => {
+test('«Құпиясөзді ұмыттым» without mail goes to the organizer', async () => {
   const call = client();
   assert.equal((await call('GET', '/api/auth/options')).body.email_reset, false);
-  const res = await call('POST', '/api/auth/forgot', { email: 'oqushy1@mail.kz' });
-  assert.equal(res.status, 503);
-  assert.match(res.body.error, /организатор/);
+  await call('POST', '/api/auth/register', { display_name: 'Ұмытшақ', email: 'umytshaq@mail.kz', password: 'secret1', password_confirm: 'secret1' });
+  await call('POST', '/api/auth/logout');
+  const res = await call('POST', '/api/auth/forgot', { login: 'umytshaq@mail.kz' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.via, 'organizer');
+  assert.match(res.body.message, /организатор/);
+  // An unknown account gets the same answer.
+  const unknown = await call('POST', '/api/auth/forgot', { login: 'joq@mail.kz' });
+  assert.deepEqual(unknown.body, res.body);
+  assert.equal((await call('POST', '/api/auth/forgot', { login: 'qate@mail' })).status, 400);
   assert.equal((await call('POST', '/api/auth/reset', { token: 'nope', password: 'secret9', password_confirm: 'secret9' })).status, 400);
+});
+
+test('«Құпиясөзді ұмыттым» with mail sends a link that sets a new password', async () => {
+  const call = client();
+  await call('POST', '/api/auth/register', { display_name: 'Хат Күтуші', email: 'hat@mail.kz', password: 'secret1', password_confirm: 'secret1' });
+  await call('POST', '/api/auth/logout');
+  const realFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url).startsWith('https://api.resend.com/')) {
+      sent.push(JSON.parse(init.body));
+      return new Response('{}', { status: 200 });
+    }
+    return realFetch(url, init);
+  };
+  Object.assign(process.env, { RESEND_API_KEY: 'test', MAIL_FROM: 'QADAM <no-reply@example.kz>' });
+  try {
+    assert.equal((await call('GET', '/api/auth/options')).body.email_reset, true);
+    const res = await call('POST', '/api/auth/forgot', { login: 'HAT@mail.kz' });
+    assert.equal(res.body.via, 'email');
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].to, ['hat@mail.kz']);
+    const token = sent[0].text.match(/token=([\w-]+)/)[1];
+    const reset = await call('POST', '/api/auth/reset', { token, password: 'jana123', password_confirm: 'jana123' });
+    assert.equal(reset.status, 200);
+    assert.equal(reset.body.user.email, 'hat@mail.kz');
+    await call('POST', '/api/auth/logout');
+    assert.equal((await call('POST', '/api/auth/login', { login: 'hat@mail.kz', password: 'jana123' })).status, 200);
+    assert.equal((await call('POST', '/api/auth/reset', { token, password: 'other12', password_confirm: 'other12' })).status, 400, 'a link works once');
+    // When the mail service fails, the request goes to the organizer instead of an error.
+    globalThis.fetch = async (url, init) => (String(url).startsWith('https://api.resend.com/') ? new Response('nope', { status: 403 }) : realFetch(url, init));
+    await call('POST', '/api/auth/logout');
+    const failed = await call('POST', '/api/auth/forgot', { login: 'hat@mail.kz' });
+    assert.equal(failed.status, 200);
+    assert.equal(failed.body.via, 'organizer');
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.RESEND_API_KEY;
+    delete process.env.MAIL_FROM;
+  }
 });
 
 test('state-changing requests need the CSRF header', async () => {

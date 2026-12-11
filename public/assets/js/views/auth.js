@@ -165,7 +165,7 @@ export function loginView(el, _params, app) {
     form: `
       ${field({ name: 'login', label: 'Электрондық пошта немесе логин', type: 'text', auto: 'username', inputmode: 'email' })}
       ${field({ name: 'password', label: 'Құпиясөз', type: 'password', auto: 'current-password' })}
-      <p class="auth-forgot"><a href="/forgot${keepNext()}" data-link>Құпиясөзді ұмыттыңыз ба?</a></p>
+      <p class="auth-forgot"><a href="/forgot${keepNext()}" data-link>Құпиясөзді ұмыттым</a></p>
       <button class="btn btn-block" type="submit">Кіру</button>
       <p class="auth-switch">Аккаунтыңыз жоқ па? <a href="/register${keepNext()}" data-link>Тіркелу</a></p>`,
   });
@@ -221,18 +221,22 @@ export async function forgotView(el, _params, app) {
   if (app.user) return app.navigate('/profile', { replace: true });
   const { email_reset } = await api.get('/api/auth/options').catch(() => ({ email_reset: false }));
   el.innerHTML = layout({
-    title: 'Құпиясөзді қалпына келтіру',
+    title: 'Құпиясөзді ұмыттым',
     text: email_reset
-      ? 'Тіркелген поштаңызды жазыңыз: оған жаңа құпиясөз орнату сілтемесі келеді.'
-      : 'Поштаңызды жазыңыз. Хат жіберу қызметі қосылмаған болса, организатор сізге уақытша құпиясөз береді.',
+      ? 'Тіркелген поштаңызды жазыңыз: оған жаңа құпиясөз орнату сілтемесі келеді. Логинмен тіркелген болсаңыз, логиніңізді жазыңыз: сұрауыңыз организаторға барады.'
+      : 'Тіркелген поштаңызды (немесе логиніңізді) жазыңыз. Сұрауыңыз организаторға барады, ол сізге уақытша құпиясөз береді.',
     form: `
-      ${field({ name: 'email', label: 'Электрондық пошта', type: 'email', auto: 'email' })}
-      <button class="btn btn-block" type="submit">Сілтеме жіберу</button>
+      ${field({ name: 'login', label: 'Электрондық пошта немесе логин', type: 'text', auto: 'username', inputmode: 'email' })}
+      <button class="btn btn-block" type="submit">${email_reset ? 'Сілтеме жіберу' : 'Сұрау жіберу'}</button>
       <p class="auth-switch"><a href="/login${keepNext()}" data-link>Кіру бетіне оралу</a></p>`,
   });
   bindForm(el, {
-    check: (d) => (EMAIL_RE.test((d.email || '').trim()) ? {} : { email: BAD_EMAIL }),
-    send: (d) => api.post('/api/auth/forgot', { email: d.email.trim() }),
+    check: (d) => {
+      const login = (d.login || '').trim();
+      if (!login) return { login: 'Электрондық поштаңызды немесе логиніңізді жазыңыз.' };
+      return login.includes('@') && !EMAIL_RE.test(login) ? { login: BAD_EMAIL } : {};
+    },
+    send: (d) => api.post('/api/auth/forgot', { login: d.login.trim() }),
     done: (out) => out.message,
   });
 }

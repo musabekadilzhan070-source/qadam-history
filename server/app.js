@@ -357,6 +357,7 @@ app.post('/api/auth/login', wrap(async (req, res) => {
     return res.status(401).json({ error: 'Логин (пошта) немесе құпиясөз қате.' });
   }
   loginLimiter.reset(key);
+  if (user.reset_requested_at) await run('UPDATE users SET reset_requested_at = NULL WHERE id = ?', user.id);
   await startSession(req, res, user.id);
   res.json({ user: publicUser(user) });
 }));
@@ -370,30 +371,43 @@ app.get('/api/auth/options', (_req, res) => {
   res.json({ email_reset: mailConfigured() });
 });
 
-// Password reset by email. The answer is the same whether or not the address exists.
+// «Құпиясөзді ұмыттым». With mail set up, an account with an email gets a reset link. Otherwise (no mail
+// service, an old account with a login only, or the mail failed) the request goes to the organizer's
+// «Оқушылар» list, who gives a temporary password. The answer never says whether the account exists.
+const FORGOT_TO_ORGANIZER =
+  'Сұрауыңыз организаторға жіберілді. Организатор сізге уақытша құпиясөз береді: соны алып, кіріңіз, сосын «Профиль» бетінде өз құпиясөзіңізді қойыңыз.';
 app.post('/api/auth/forgot', wrap(async (req, res) => {
-  const email = String(req.body?.email ?? '').trim().toLowerCase();
-  if (!EMAIL_RE.test(email)) return res.status(400).json({ error: BAD_EMAIL });
-  if (!mailConfigured()) {
-    return res.status(503).json({
-      error: 'Хат жіберу қызметі әзірге қосылмаған. Құпиясөзді қалпына келтіру үшін организаторға жүгініңіз: ол уақытша құпиясөз береді.',
-    });
-  }
+  const login = String(req.body?.login ?? req.body?.email ?? '').trim();
+  if (!login) return res.status(400).json({ error: 'Электрондық поштаңызды немесе логиніңізді жазыңыз.' });
+  if (login.includes('@') && !EMAIL_RE.test(login)) return res.status(400).json({ error: BAD_EMAIL });
+  if (!login.includes('@') && !USERNAME_RE.test(login)) return res.status(400).json({ error: 'Логин қате жазылған.' });
   const wait = loginLimiter.blocked(`forgot|${req.ip}`);
   if (wait) return res.status(429).json({ error: `Тым көп әрекет. ${Math.ceil(wait / 60)} минуттан кейін қайталаңыз.` });
   loginLimiter.fail(`forgot|${req.ip}`);
-  const user = await get('SELECT id, display_name, email FROM users WHERE email = ? COLLATE NOCASE', email);
-  if (user) {
-    const token = crypto.randomBytes(32).toString('base64url');
-    await run('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)', tokenHash(token), user.id, Date.now() + RESET_TTL_MS);
-    const origin = process.env.SITE_URL || `${req.protocol}://${req.get('host')}`;
-    await sendMail({
-      to: user.email,
-      subject: 'QADAM: құпиясөзді қалпына келтіру',
-      text: `Сәлеметсіз бе, ${user.display_name}!\n\nЖаңа құпиясөз орнату үшін сілтемені ашыңыз (1 сағат жарамды):\n${origin}/reset?token=${token}\n\nЕгер сіз сұрамасаңыз, бұл хатты елемеңіз.`,
-    });
+  const user = await findAccount(login);
+  if (mailConfigured() && login.includes('@')) {
+    let sent = !user;
+    if (user?.email) {
+      try {
+        const token = crypto.randomBytes(32).toString('base64url');
+        await run('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)', tokenHash(token), user.id, Date.now() + RESET_TTL_MS);
+        const origin = process.env.SITE_URL || `${req.protocol}://${req.get('host')}`;
+        await sendMail({
+          to: user.email,
+          subject: 'QADAM: құпиясөзді қалпына келтіру',
+          text: `Сәлеметсіз бе, ${user.display_name}!\n\nЖаңа құпиясөз орнату үшін сілтемені ашыңыз (1 сағат жарамды):\n${origin}/reset?token=${token}\n\nЕгер сіз сұрамасаңыз, бұл хатты елемеңіз.`,
+        });
+        sent = true;
+      } catch (err) {
+        console.error('Reset mail failed:', err.message);
+      }
+    }
+    if (sent) {
+      return res.json({ ok: true, via: 'email', message: 'Егер бұл поштамен аккаунт болса, оған сілтеме жіберілді. Поштаңызды (және «Спам» қалтасын) тексеріңіз.' });
+    }
   }
-  res.json({ ok: true, message: 'Егер бұл поштамен аккаунт болса, оған сілтеме жіберілді. Поштаңызды тексеріңіз.' });
+  if (user) await run("UPDATE users SET reset_requested_at = datetime('now') WHERE id = ?", user.id);
+  res.json({ ok: true, via: 'organizer', message: FORGOT_TO_ORGANIZER });
 }));
 
 app.post('/api/auth/reset', wrap(async (req, res) => {
@@ -403,7 +417,7 @@ app.post('/api/auth/reset', wrap(async (req, res) => {
   if (pwError) return res.status(400).json({ error: pwError });
   const row = token && (await get('SELECT user_id FROM password_resets WHERE token_hash = ? AND expires_at > ?', tokenHash(token), Date.now()));
   if (!row) return res.status(400).json({ error: 'Сілтеме жарамсыз немесе мерзімі өтіп кеткен. Қайта сұраңыз.' });
-  await run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(password), row.user_id);
+  await run('UPDATE users SET password_hash = ?, reset_requested_at = NULL WHERE id = ?', hashPassword(password), row.user_id);
   await run('DELETE FROM password_resets WHERE user_id = ?', row.user_id);
   await endAllSessions(row.user_id);
   await startSession(req, res, row.user_id);
